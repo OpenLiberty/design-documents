@@ -69,11 +69,13 @@ Test coverage verifies legacy default propagation and check_wsdl mode with posit
   - Inbound request carrying a WS-AT context is rejected with the same fault
 - **Invalid value**: `CWWKG0032W` reported and server falls back to `always`
 - **Dynamic Updates**: `propagation` changes apply without restart in both directions and survive `server pause` / `server resume`
-- **Indeterminate policy (`check_wsdl` mode)**: `Dispatch` client without WSDL and missing `Endpoint`/`EffectivePolicy` suppress WS-AT header (to be automated before GA)
+- **Indeterminate policy (`check_wsdl` mode)**:
+  - FAT: `Dispatch` client without WSDL suppresses the WS-AT header and does not enlist the endpoint (commit and rollback), with an `always` control
+  - Unit test (`WSCoorUtilTest`): missing `Endpoint`, missing or empty `EffectivePolicy`, and a policy with no WS-AT assertion all resolve to "no assertion"; these cases are very difficult to reproduce in a FAT
 :::
 
 ::: notes
-Covers the internal-only feature behaviour, invalid values, dynamic switching, and indeterminate-policy suppression paths (`Dispatch` without WSDL, missing `Endpoint`/`EffectivePolicy`) in `check_wsdl` mode.
+Covers the internal-only feature behaviour, invalid values, dynamic switching, and indeterminate-policy suppression in `check_wsdl` mode. The `Dispatch` without WSDL path is a FAT. The missing `Endpoint` and `EffectivePolicy` paths are unit tests because a JAX-WS proxy or `Dispatch` always has an `Endpoint`, and a client whose policy contains the WS-AT assertion never reaches the policy lookup, so a FAT would need CXF internals and custom interceptors to force them.
 :::
 
 # System Test Impact

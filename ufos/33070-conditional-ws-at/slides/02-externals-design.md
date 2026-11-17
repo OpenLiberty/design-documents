@@ -93,7 +93,7 @@ Dynamic configuration: WSATConfigServiceImpl reads every attribute, including pr
 
 ::: notes
 Developers experience no friction during iterative development. JAX-WS clients resolve endpoint WSDL assertions locally and in dev mode identically to production deployments.
-In check_wsdl mode, any indeterminate policy outcome (no WSDL, dynamic Dispatch, missing CXF Endpoint, unresolvable EffectivePolicy) is treated the same as "no assertion": propagation is suppressed. The mustUnderstand="1" attribute on WS-AT context headers is the reason suppression is the correct safe default — faulting on indeterminate policy is not implemented but could be added as a config knob.
+In check_wsdl mode, any indeterminate policy outcome (no WSDL, dynamic Dispatch, missing CXF Endpoint, unresolvable EffectivePolicy) is treated the same as "no assertion": propagation is suppressed. The mustUnderstand="1" attribute on WS-AT context headers is the reason suppression is the correct safe default — faulting on indeterminate policy is not implemented but could be added as a config knob. This applies when no WS-AT assertion is already known for the outbound message. If the client's policy already contains the assertion, the context is attached without consulting the endpoint lookup, so a missing Endpoint or EffectivePolicy cannot suppress it.
 :::
 
 # Deprecation & Stabilization

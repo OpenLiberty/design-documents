@@ -94,6 +94,10 @@ The `2026-07-28` specification makes several **breaking changes** to the core pr
 
 ---
 
+- As a **system administrator**, I want my Liberty MCP server to emit OpenTelemetry traces for incoming requests so that I can see which tools are being called, how long they take, and whether they fail, alongside the rest of my distributed traces, including those of the calling AI agent.
+
+---
+
 ### Story 1: Compatible with `2026-07-28` clients
 
 #### As-Is
@@ -158,6 +162,24 @@ All MCP requests are HTTP POSTs with a JSON body. The tool name and arguments ar
 A system administrator can configure their load balancer to route on these standard headers — for example, sending calls to a `heavyProcessingTool` to a dedicated high-memory cluster — without any application changes.
 
 For load balancer routing based on headers to be reliable, the administrator must ensure that only `2026-07-28` clients can connect  (as older clients do not send these headers). Liberty supports this via configuration to restrict the accepted protocol versions. Additionally, Liberty validates that the `Mcp-Method`, `Mcp-Name` and any `Mcp-Param-*` headers are present and consistent with the request body, rejecting requests where they are missing or mismatched.
+
+---
+
+### Story 5: Trace MCP requests with OpenTelemetry
+
+#### As-Is
+
+A system administrator running Liberty MCP servers gets basic HTTP traces from the servlet container, but these carry no MCP-specific information in their attributes. Every MCP request looks like an HTTP POST to the same endpoint, so the administrator cannot tell which tools are being called or whether they fail.
+
+MCP trace context propagation information in the `_meta` parameter is not honoured.
+
+---
+
+#### To-Be
+
+Liberty emits OpenTelemetry spans for incoming MCP requests, following the [OpenTelemetry MCP semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/mcp.md#server). The administrator can see which tools are called, how long they take and whether they fail, alongside the rest of their distributed traces.
+
+MCP trace context propagation information is read from `_meta` and used as the parent span. When trace context is present, the HTTP span is added as a span link.
 
 ---
 
@@ -281,6 +303,14 @@ Some error responses have changed their HTTP response code or body content:
 [new-bad-protocol-http]: https://modelcontextprotocol.org/specification/2026-07-28/basic/transports/streamable-http#protocol-version-header
 [new-bad-protocol-schema]: https://modelcontextprotocol.org/specification/2026-07-28/basic/versioning#protocol-version-negotiation
 [new-unknown-method]: https://modelcontextprotocol.org/specification/2026-07-28/basic/transports/streamable-http#protocol-version-header
+
+---
+
+#### Use of MCP Semantic Conventions
+
+We will use the current draft version of the [MCP Semantic Conventions](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/mcp.md#server), which are not yet stable. If these semantic conventions are updated in the future, `mcp-1.0` will continue to use this version to maintain backwards compatibility with existing dashboards and alerts.
+
+Once the MCP Semantic Conventions stabilize, or if they evolve significantly, a configuration option or new feature version may be introduced to adopt the updated conventions.
 
 ---
 
@@ -408,7 +438,9 @@ Nothing is being deprecated.
 
 ### Monitoring
 
-No new PMI metrics are required. Use of the `2026-07-28` protocol version can be tracked via the protocol version attributes on existing metrics.
+No new metrics are required. Use of the `2026-07-28` protocol version can be tracked via the protocol version attributes on existing metrics.
+
+Support for MP Telemetry Tracing will be added, creating spans according to [MCP Semantic Conventions](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/mcp.md#server). Trace context propagation information sent by clients in `_meta` is used as the parent of the MCP span, and the HTTP span created by the servlet container is added to it as a span link.
 
 ---
 

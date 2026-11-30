@@ -394,8 +394,8 @@ This feature does not expose any new REST endpoints. The `2026-07-28` protocol v
 
 By default, the Liberty MCP server accepts all supported protocol versions. Three new configuration attributes are added to the existing `mcp` server configuration element:
 
-- **`minimumProtocolVersion`**: restricts the server to only accept requests using this protocol version or later. Requests using an older version receive an `UnsupportedProtocolVersionError`. This allows an administrator to enforce that only `2026-07-28` clients can connect, making header-based load balancer routing reliable.
-- **`maximumProtocolVersion`**: restricts the server to only accept requests using this protocol version or earlier. Requests using a newer version receive an `UnsupportedProtocolVersionError`. This allows an administrator to prevent newer protocol versions from being used if they cause unexpected behaviour in their environment. If `minimumProtocolVersion` is greater than `maximumProtocolVersion`, the server will fail to start with a configuration error.
+- **`minProtocolVersion`**: restricts the server to only accept requests using this protocol version or later. Requests using an older version receive an `UnsupportedProtocolVersionError`. This allows an administrator to enforce that only `2026-07-28` clients can connect, making header-based load balancer routing reliable.
+- **`maxProtocolVersion`**: restricts the server to only accept requests using this protocol version or earlier. Requests using a newer version receive an `UnsupportedProtocolVersionError`. This allows an administrator to prevent newer protocol versions from being used if they cause unexpected behaviour in their environment. If `minProtocolVersion` is greater than `maxProtocolVersion`, the server will fail to start with a configuration error.
 - **`toolListTtl`**: sets the `ttlMs` freshness hint returned in `tools/list` responses, expressed as a Liberty duration (e.g. `60s`, `5m`, `500ms`). Defaults to a reasonable value (TBD during implementation). Set to `0` to disable client-side caching.
 
 > **Note:** The existing `stateless` configuration attribute has no effect for `2026-07-28` clients, as this protocol version is always stateless. It continues to apply for older protocol versions.
@@ -404,12 +404,12 @@ By default, the Liberty MCP server accepts all supported protocol versions. Thre
 
 Example — accept only `2026-07-28` (enforce latest):
 ```xml
-<mcp minimumProtocolVersion="2026-07-28" toolListTtl="60s"/>
+<mcp minProtocolVersion="2026-07-28" toolListTtl="60s"/>
 ```
 
 Example — cap at `2025-11-25` to disable `2026-07-28` if it causes issues:
 ```xml
-<mcp maximumProtocolVersion="2025-11-25"/>
+<mcp maxProtocolVersion="2025-11-25"/>
 ```
 
 > **Alternative considered: `protocolVersions` range attribute**
@@ -449,7 +449,7 @@ Support for MP Telemetry Tracing will be added, creating spans according to [MCP
 This feature updates the `mcp-1.0` Liberty feature. InstantOn is supported
 
 - **Does the functionality support InstantOn?** Yes.
-- **Can the feature respond to dynamic config updates?** Yes. The new `minimumProtocolVersion`, `maximumProtocolVersion`, and `toolListTtl` attributes are configuration-only and can be updated dynamically.
+- **Can the feature respond to dynamic config updates?** Yes. The new `minProtocolVersion`, `maxProtocolVersion`, and `toolListTtl` attributes are configuration-only and can be updated dynamically.
 - **Do dynamic config updates require application restart?** Yes. The MCP configuration lives under the `<application>` element and the application is restarted when it is updated.
 - **Is there configuration typically only known at deployment time?** No.
 - **Does the feature establish state at startup that must be unique per instance?** No.
@@ -477,7 +477,7 @@ Andrew is a committer on MCP Java Annotations.
 
 ### Beta
 
-- The new `minimumProtocolVersion`, `maximumProtocolVersion`, and `toolListTtl` configuration attributes will be marked as `"ibm:beta"` in the metatype.
+- The new `minProtocolVersion`, `maxProtocolVersion`, and `toolListTtl` configuration attributes will be marked as `"ibm:beta"` in the metatype.
 - The `2026-07-28` protocol support itself will be gated behind the beta edition JVM property so that it is inaccessible in the GA image until the feature is complete and approved.
 - The `McpParamHeader` will be excluded from the API jar in the `dev` directory until the feature is GA.
   - Beta users can depend directly on a newer version of Java MCP Annotations to compile their applications.
@@ -493,12 +493,12 @@ Tests will be added to the existing MCP FAT bucket. Existing tests for golden pa
 Non-obvious scenarios that should be explicitly tested:
 
 - A `2026-07-28` client and a `2025-11-25` client connecting to the same Liberty endpoint concurrently, verifying both are served correctly.
-- `minimumProtocolVersion` set to `2026-07-28` — verify that a `2025-11-25` client receives an `UnsupportedProtocolVersionError` listing the supported versions.
-- `maximumProtocolVersion` set to `2025-11-25` — verify that a `2026-07-28` client receives an `UnsupportedProtocolVersionError`.
-- `minimumProtocolVersion` greater than `maximumProtocolVersion` — verify the server fails to start with a clear configuration error message.
+- `minProtocolVersion` set to `2026-07-28` — verify that a `2025-11-25` client receives an `UnsupportedProtocolVersionError` listing the supported versions.
+- `maxProtocolVersion` set to `2025-11-25` — verify that a `2026-07-28` client receives an `UnsupportedProtocolVersionError`.
+- `minProtocolVersion` greater than `maxProtocolVersion` — verify the server fails to start with a clear configuration error message.
 - `Mcp-Method` or `Mcp-Name` header missing or mismatched with the request body — verify the request is rejected with an appropriate error.
 - `Mcp-Param-*` header value mismatched with the corresponding parameter in the request body — verify the request is rejected.
-- `server/discover` and `initialize` return the correct list of supported protocol versions under various `minimumProtocolVersion`/`maximumProtocolVersion` configurations.
+- `server/discover` and `initialize` return the correct list of supported protocol versions under various `minProtocolVersion`/`maxProtocolVersion` configurations.
 
 ---
 
@@ -551,8 +551,8 @@ Most likely problems and resolutions:
 
 | Problem | How to recognise | Resolution |
 |---|---|---|
-| `minimumProtocolVersion` increased | Older clients receive `UnsupportedProtocolVersionError` | Clients are expected to propagate this error to users. Either the client must be updated or the `minimumProtocolVersion` reduced. |
-| `minimumProtocolVersion` > `maximumProtocolVersion` | Application fails to start with a configuration error message | Correct the values in `server.xml`. |
+| `minProtocolVersion` increased | Older clients receive `UnsupportedProtocolVersionError` | Clients are expected to propagate this error to users. Either the client must be updated or the `minProtocolVersion` reduced. |
+| `minProtocolVersion` > `maxProtocolVersion` | Application fails to start with a configuration error message | Correct the values in `server.xml`. |
 
 A new INFO-level message will be logged at application startup listing the protocol versions the server is configured to accept, to aid in diagnosing version mismatch issues without requiring trace. Trace for the MCP request parsing and version negotiation logic should be added under the existing `MCP` trace group.
 
@@ -568,11 +568,11 @@ N/A
 
 This feature does not break Liberty's zero migration policy. Existing applications using `mcp-1.0` require no configuration changes — older protocol version clients continue to work exactly as before.
 
-The only observable behaviour change is that clients that support `2026-07-28`, will now use this protocol version to communicate with the server. This is additive but may result in existing clients switching to the new protocol version. This should not be a breaking change but has the potential to use different code paths and expose existing bugs. The `maximumProtocolVersion` configuration attribute can be used to disallow the new version if necessary.
+The only observable behaviour change is that clients that support `2026-07-28`, will now use this protocol version to communicate with the server. This is additive but may result in existing clients switching to the new protocol version. This should not be a breaking change but has the potential to use different code paths and expose existing bugs. The `maxProtocolVersion` configuration attribute can be used to disallow the new version if necessary.
 
 ---
 
-The new `minimumProtocolVersion`, `maximumProtocolVersion`, and `toolListTtl` configuration attributes have no default values that change existing behaviour. Existing `server.xml` files without these attributes are unaffected.
+The new `minProtocolVersion`, `maxProtocolVersion`, and `toolListTtl` configuration attributes have no default values that change existing behaviour. Existing `server.xml` files without these attributes are unaffected.
 
 ---
 

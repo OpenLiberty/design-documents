@@ -23,7 +23,7 @@ CREATING SLIDES/PRESENTATION
 
 **Architect:** Andrew Rouse
 
-**Date:** 2026-10-02
+**Date:** 2026-12-04
 
 **Associated Epic(s):** [open-liberty#35493](https://github.com/OpenLiberty/open-liberty/issues/35493)
 
@@ -38,11 +38,11 @@ CREATING SLIDES/PRESENTATION
 
 Model Context Protocol (MCP) is an open standard that allows AI agents and large language model (LLM) clients to call tools exposed by servers. An MCP server advertises a set of callable tools; an MCP client (typically an AI agent or IDE plugin) discovers and invokes those tools using a JSON-RPC 2.0 based protocol over a transport such as Streamable HTTP or STDIO.
 
-Open Liberty supports the server side of MCP over the Streamable HTTP transport. A Liberty application can expose its business logic as MCP tools, making them callable by any MCP-compatible AI agent. Liberty does not implement the full MCP protocol (e.g. resources, prompts, sampling, roots) — it implements the **tools** capability and the core protocol machinery needed to support it: initialization/handshake, transport, and tool listing and invocation.
+Open Liberty supports the server side of MCP over the Streamable HTTP transport. A Liberty application can expose its business logic as MCP tools, making them callable by any MCP-compatible AI agent. Liberty does not implement the full MCP protocol (e.g. resources, prompts, sampling, roots) — it implements the **tools** capability and the core protocol machinery needed to support it: initialization handshake, transport, and tool listing and invocation.
 
 ---
 
-The MCP specification is versioned by date. Liberty currently implements protocol version **2025-11-25**. The MCP community has since published **2026-07-28**, which contains significant changes to the core protocol that affect how Liberty's MCP server implementation operates, including changes to session management, the initialization handshake, transport, and notifications.
+The MCP specification is versioned by date. Liberty currently implements protocol versions **2025-11-25**, **2025-06-18** and **2025-03-26**. The MCP community has since published **2026-07-28**, which contains significant changes to the core protocol that affect how Liberty's MCP server implementation operates, including changes to session management, the initialization handshake, transport, and notifications.
 
 ---
 
@@ -50,6 +50,67 @@ Key concepts:
 
 - **Protocol version**: A string (usually a date e.g. `2026-07-28`) negotiated between client and server, allowing both to support multiple versions and retain backwards compatibility.
 - **Tools**: Callable functions a server exposes. A tool has a name, description, and input/output JSON Schema. Clients call `tools/list` to discover tools and `tools/call` to invoke them.
+- **_meta**: Extra metadata can be sent with each request in the `_meta` parameter. The new protocol sends the protocol version and client information in `_meta` with each request.
+
+---
+
+### Old protocol: handshake
+
+Initialize:
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "initialize",
+  "params": {
+    "protocolVersion": "2025-11-25",
+    "capabilities": {
+        ...
+    },
+    "clientInfo": {
+        ...
+    }
+  }
+}
+```
+Followed by `notifications/initialized`
+
+---
+
+### Old protocol: request
+
+Request:
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "method": "tools/list"
+}
+```
+
+---
+
+### New protocol: request, no handshake
+
+Request:
+```jsonc
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/list",
+  "params": {
+    "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientInfo": {
+        //...
+      },
+      "io.modelcontextprotocol/clientCapabilities": {
+        //...
+      }
+    }
+  }
+}
+```
 
 ---
 
@@ -64,13 +125,18 @@ A more compelling reason to adopt `2026-07-28` is architectural: the protocol is
 The `2026-07-28` specification makes several **breaking changes** to the core protocol compared to `2025-11-25`:
 
 - The `initialize`/`notifications/initialized` handshake is **removed**; clients that implement `2026-07-28` will not send an `initialize` request before calling tools.
-- A new `server/discover` RPC is **required**
-  - This provides information about the server that was previously communicated during the `initialize` handshake, such as its capabilities
+- A new `server/discover` RPC is **required**.
+  - This provides information about the server that was previously communicated during the `initialize` handshake, such as its capabilities.
 - The `Mcp-Session-Id` header and server-maintained session state are **removed**; stateless operation is now required.
+
+---
+
+Breaking changes (continued):
+
 - The `ping` method is **removed**.
 - `tools/list` results now **must** include `ttlMs` and `cacheScope` fields.
 - Results must carry a `resultType` field (`"complete"` or `"input_required"`).
-- Some protocol error responses have changed
+- Some protocol error responses have changed.
 
 ---
 
@@ -102,13 +168,17 @@ The `2026-07-28` specification makes several **breaking changes** to the core pr
 
 #### As-Is
 
-A developer deploys a Liberty MCP server that only speaks `2025-11-25`. A `2026-07-28` client sends a request with the protocol version carried in `_meta` (no `initialize` handshake). Liberty doesn't recognise this pattern and rejects or mishandles the request. If the client also supports `2025-11-25`, it can detect the failure, fall back to the `initialize` handshake, and successfully negotiate `2025-11-25` — so clients that support both versions still work. However, clients that only support `2026-07-28` have no fallback and fail entirely.
+A developer deploys a Liberty MCP server that only speaks `2025-11-25`. A `2026-07-28` client sends a request without performing an `initialize` handshake first. Liberty does not recognise the protocol version and rejects the request.
+
+If the client also supports `2025-11-25`, it can detect the failure, fall back to the `initialize` handshake, and successfully negotiate `2025-11-25`, so clients that support both versions still work. However, clients that only support `2026-07-28` have no fallback and fail entirely.
 
 ---
 
 #### To-Be
 
-Liberty supports `2026-07-28` alongside the older versions (`2025-11-25`, `2025-06-18`, `2025-03-26`) on the same endpoint. A `2026-07-28` client sends a request with protocol version in `_meta`; Liberty responds correctly under `2026-07-28`. A client using an older version sends an `initialize` handshake; Liberty recognises this and serves it under the negotiated older version. All clients work without any configuration changes.
+Liberty supports `2026-07-28` alongside the older versions (`2025-11-25`, `2025-06-18`, `2025-03-26`) on the same endpoint. A `2026-07-28` client sends a request with client and protocol information in `_meta` and Liberty responds correctly under `2026-07-28`.
+
+A client using an older version sends an `initialize` handshake; Liberty recognises this and serves it under the negotiated older version. All clients work without any configuration changes.
 
 ---
 
@@ -133,14 +203,18 @@ A system administrator deploying multiple Liberty MCP server instances must eith
 - configure session-affinity (sticky) routing on their load balancer
   - the `2025-11-25` protocol ties a client to a specific server instance via `Mcp-Session-Id`
   - without sticky routing, requests routed to a different instance fail.
-- enable liberty's `stateless` mode
+- enable Liberty's `stateless` mode
   - some protocol features (e.g. cancelling a tool call) are unavailable
 
 ---
 
 #### To-Be
 
-Because `2026-07-28` is fully stateless, all Liberty instances handle any request identically. The administrator deploys Liberty MCP servers behind a plain round-robin load balancer with no session affinity required, and no protocol features are lost.
+Because `2026-07-28` is fully stateless, all Liberty instances handle any request identically.
+
+When only `2026-07-28` is used, the administrator can deploy Liberty MCP servers behind a plain round-robin load balancer with no session affinity required, and with no protocol features lost.
+
+If older protocol versions are also used, session affinity or Liberty's `stateless` mode are still required.
 
 ---
 
@@ -148,7 +222,7 @@ Because `2026-07-28` is fully stateless, all Liberty instances handle any reques
 
 #### As-Is
 
-All MCP requests are HTTP POSTs with a JSON body. The tool name and arguments are buried inside the JSON payload, so an HTTP load balancer cannot inspect them without body parsing.
+All MCP requests are HTTP POSTs with a JSON body. The tool name and arguments are buried inside the JSON payload, so an HTTP load balancer cannot inspect them without parsing the body.
 
 ---
 
@@ -156,12 +230,15 @@ All MCP requests are HTTP POSTs with a JSON body. The tool name and arguments ar
 
 `2026-07-28` requires clients to send additional HTTP headers:
 - `Mcp-Method` on every POST
-- `Mcp-Name` HTTP headers on every tool call
-- tool parameters annotated with `@McpParamHeader` are promoted to HTTP headers
+- `Mcp-Name` on every tool call
+- `Mcp-Param-<name>` for every tool parameter annotated with `@McpParamHeader`
 
 A system administrator can configure their load balancer to route on these standard headers — for example, sending calls to a `heavyProcessingTool` to a dedicated high-memory cluster — without any application changes.
 
-For load balancer routing based on headers to be reliable, the administrator must ensure that only `2026-07-28` clients can connect  (as older clients do not send these headers). Liberty supports this via configuration to restrict the accepted protocol versions. Additionally, Liberty validates that the `Mcp-Method`, `Mcp-Name` and any `Mcp-Param-*` headers are present and consistent with the request body, rejecting requests where they are missing or mismatched.
+---
+
+For load balancer routing based on headers to be reliable, the administrator must ensure that only `2026-07-28` clients can connect (as older clients do not send these headers). Liberty supports this via the `minProtocolVersion` configuration option to restrict the accepted protocol versions.
+Additionally, Liberty validates that the `Mcp-Method`, `Mcp-Name` and any `Mcp-Param-*` headers are present and consistent with the request body, rejecting requests where they are missing or mismatched.
 
 ---
 
@@ -191,18 +268,17 @@ This feature updates the existing `mcp-1.0` Liberty feature to support the `2026
 
 #### Version negotiation and dual-protocol handling
 
-The server must distinguish between requests from `2026-07-28` clients (which carry protocol version in `_meta` on every request, with no prior handshake) and requests from older clients (which begin with an `initialize` handshake). A new request parsing layer is introduced to detect which protocol version is in use and parse the message accordingly.
+All protocol versions since `2025-06-18` include an `Mcp-Protocol-Version` header which states the protocol version. A request without this header is assumed to be `2025-03-26`.
+
+`2026-07-28` also includes this information in `_meta`, along with other client information, rather than sending it in an `initialize` handshake. The server always reads both the header and `_meta`. If `_meta` contains a protocol version, the header must be present and match it, otherwise the request is rejected. A header stating `2026-07-28` without a matching `_meta` is also rejected.
+
+A new request parsing layer is introduced to detect which protocol version is in use and parse the message accordingly.
 
 ---
 
 Old sequence (`2025-11-25` and earlier)
 
 ```mermaid
----
-config:
-  theme: redux-color
-  look: neo
----
 sequenceDiagram
     participant Client
     participant Server as Liberty MCP
@@ -224,11 +300,6 @@ sequenceDiagram
 New sequence (`2026-07-28`)
 
 ```mermaid
----
-config:
-  theme: redux-color
-  look: neo
----
 sequenceDiagram
     participant Client
     participant Server as Liberty MCP
@@ -242,15 +313,19 @@ sequenceDiagram
 
 ---
 
-If the server receives a request with a protocol version it does not support, it returns an `Unsupported protocol version` error, which includes information about the protocol versions it does support.
+If the server receives a request with a protocol version it does not support, it returns an "Unsupported protocol version" JSON-RPC error with a 400 status code. The error body includes information about the protocol versions it does support.
 
-Old handshake methods (`initialize`, `notifications/initialized`) and `ping` are restricted to older protocol versions; a `2026-07-28` request that invokes them receives a "no such method" error.
-
-The `server/discover` method is implemented and must be supported on `2026-07-28`. It allows clients to probe the server's supported protocol versions and capabilities. In previous versions this information was included in the `initialize` handshake.
+`2025-11-25` just specified that an unknown protocol version should return a 400, so the new error response here contains more information but is compatible.
 
 ---
 
-#### Client context interface
+Old handshake methods (`initialize`, `notifications/initialized`) and `ping` are restricted to older protocol versions. If a request that invokes them carries the `2026-07-28` version header, it receives a "Method not found" JSON-RPC error.
+
+Calling `initialize` without a version header and attempting to negotiate `2026-07-28` is also not permitted and the server will respond by selecting the latest version that supports `initialize` (`2025-11-25` unless changed via `maxProtocolVersion`).
+
+---
+
+#### Client request interface
 
 In older protocol versions, some per-client data (such as client identity and capabilities) is established during the `initialize` handshake and stored in server-side session state. In `2026-07-28`, this same data is carried on every request in `_meta`.
 
@@ -278,7 +353,8 @@ When a client calls this tool, the Liberty MCP server instructs the client (via 
 The `tools/list` response must now include `ttlMs` and `cacheScope` fields when using `2026-07-28`:
 
 - **`ttlMs`**: a freshness hint (in milliseconds) allowing clients to cache the tool list and reduce polling. This value is configurable via Liberty server configuration.
-- **`cacheScope`**: either `"public"` (shared intermediaries may cache) or `"private"`. The value is set to `"private"` if any tools have access restrictions, and `"public"` otherwise.
+- **`cacheScope`**: either `"public"` (shared intermediaries may cache) or `"private"`. The value is set to `"private"` if any tools have role restrictions, and `"public"` otherwise.
+  - currently role restrictions are the only way that the tool list can be different for different callers
 
 ---
 
@@ -299,10 +375,47 @@ Some error responses have changed their HTTP response code or body content:
 | Unsupported protocol | [HTTP `400`][old-bad-protocol] | [HTTP `400`][new-bad-protocol-http] + [JSON-RPC `-32022` with specified body][new-bad-protocol-schema] |
 | Unknown JSON-RPC method | JSON-RPC `-32601` | [HTTP `404` + JSON-RPC `-32601`][new-unknown-method]
 
+Note that all clients will receive the new unsupported protocol error response, since we don't understand the protocol they're attempting to use. Old clients should still recognise it as a 400 error.
+
 [old-bad-protocol]: https://modelcontextprotocol.org/specification/2025-11-25/basic/transports#protocol-version-header
 [new-bad-protocol-http]: https://modelcontextprotocol.org/specification/2026-07-28/basic/transports/streamable-http#protocol-version-header
 [new-bad-protocol-schema]: https://modelcontextprotocol.org/specification/2026-07-28/basic/versioning#protocol-version-negotiation
 [new-unknown-method]: https://modelcontextprotocol.org/specification/2026-07-28/basic/transports/streamable-http#protocol-version-header
+
+---
+
+#### `server/discover`
+
+The `server/discover` method is implemented and must be supported on `2026-07-28`. It allows clients to probe the server's supported protocol versions and capabilities. In previous versions this information was included in the `initialize` handshake.
+
+Like `tools/list`, the response contains `ttlMs` and `cacheScope` fields. `cacheScope` is always public because it is the same for all clients, while `ttlMs` can be configured with the `serverDiscoverTtl` attribute of the `mcp` element in `server.xml`.
+
+---
+
+`server/discover` response:
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "resultType": "complete",
+    "supportedVersions": ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"],
+    "capabilities": {
+      "tools": {}
+    },
+    "_meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "ExampleServer",
+        "version": "1.0.0"
+      }
+    },
+    "ttlMs": 3600000,
+    "cacheScope": "public"
+  }
+}
+```
+
+_The request has no parameters other than the standard `_meta`._
 
 ---
 
@@ -343,7 +456,7 @@ This is a protocol version update to an existing feature rather than a net-new c
 
 - **Beta blog post**: mention `mcp-1.0` now supports `2026-07-28`, highlighting the stateless operation benefit for scaled deployments. Target audience: Liberty application developers and system administrators evaluating the beta.
 - **GA blog post**: include a summary of the `2026-07-28` support alongside other GA content.
-- **Docs update** (https://openliberty.io/docs/latest/liberty-mcp-server.html): update the MCP Server documentation page to document the `2026-07-28` support, the new `McpParamHeader` annotation, and the `ttlMs` configuration. Add a brief example showing the annotation usage.
+- **Docs update**: update the [MCP Server documentation page](https://openliberty.io/docs/latest/liberty-mcp-server.html) to document the `2026-07-28` support, the new `McpParamHeader` annotation, and the `toolListTtl` and `serverDiscoverTtl` configuration. Add a brief example showing the annotation usage.
 
 <!--
 A dedicated blog post or guide is not considered necessary for this release — the changes are additive and the existing MCP documentation covers the developer experience sufficiently.
@@ -357,24 +470,9 @@ The only new public API in this feature is the `@McpParamHeader` annotation, add
 
 No new Liberty-owned Java APIs or SPIs are introduced by this feature.
 
----
-
-#### `@McpParamHeader` (third-party API — MCP Java Annotations)
-
-This annotation marks a tool method parameter so that its value is promoted to an HTTP header on the MCP request. This enables load balancers to route requests based on tool arguments without parsing the JSON body.
-
-```java
-@Tool
-public String myTool(
-    @ToolArg(name = "targetRegion") @McpParamHeader("Target-Region") String targetRegion,
-    @ToolArg(name = "query") String query) {
-    // ...
-}
-```
-
-When this annotation is present, Liberty includes an `x-mcp-header` extension in the tool's input schema for the annotated parameter. Compliant `2026-07-28` clients will then send the parameter value as an HTTP header named `Mcp-Param-<HeaderName>`, making it visible to intermediary load balancers. In the example above, `targetRegion` would be sent as `Mcp-Param-Target-Region`.
-
-The annotation is only meaningful when the client is using `2026-07-28`; it has no effect with older protocol versions.
+<!--
+@McpParamHeader was described on a previous slide
+-->
 
 ---
 
@@ -392,11 +490,15 @@ This feature does not expose any new REST endpoints. The `2026-07-28` protocol v
 
 ### Admin / Config / Command Line
 
-By default, the Liberty MCP server accepts all supported protocol versions. Three new configuration attributes are added to the existing `mcp` server configuration element:
+By default, the Liberty MCP server accepts all supported protocol versions. Four new configuration attributes are added to the existing `mcp` server configuration element:
 
 - **`minProtocolVersion`**: restricts the server to only accept requests using this protocol version or later. Requests using an older version receive an `UnsupportedProtocolVersionError`. This allows an administrator to enforce that only `2026-07-28` clients can connect, making header-based load balancer routing reliable.
+
+---
+
 - **`maxProtocolVersion`**: restricts the server to only accept requests using this protocol version or earlier. Requests using a newer version receive an `UnsupportedProtocolVersionError`. This allows an administrator to prevent newer protocol versions from being used if they cause unexpected behaviour in their environment. If `minProtocolVersion` is greater than `maxProtocolVersion`, the server will fail to start with a configuration error.
 - **`toolListTtl`**: sets the `ttlMs` freshness hint returned in `tools/list` responses, expressed as a Liberty duration (e.g. `60s`, `5m`, `500ms`). Defaults to a reasonable value (TBD during implementation). Set to `0` to disable client-side caching.
+- **`serverDiscoverTtl`**: sets the `ttlMs` freshness hint returned in `server/discover` responses, expressed as a Liberty duration (e.g. `60s`, `5m`, `500ms`). Defaults to a reasonable value (TBD during implementation). Set to `0` to disable client-side caching.
 
 > **Note:** The existing `stateless` configuration attribute has no effect for `2026-07-28` clients, as this protocol version is always stateless. It continues to apply for older protocol versions.
 
@@ -421,10 +523,12 @@ Example — cap at `2025-11-25` to disable `2026-07-28` if it causes issues:
 
 For most developers, this feature is transparent — existing MCP tool implementations require no code changes. The Liberty runtime handles the protocol version differences automatically.
 
+---
+
 The only new developer-facing change is the `@McpParamHeader` annotation, which is an opt-in addition to [MCP Java Annotations](https://github.com/mcp-java/java-mcp-annotations). Developers who want to enable header-based load balancer routing add the annotation to specific tool parameters; those who don't are unaffected.
 
 - **Build tools (Maven/Gradle)**: the MCP Java Annotations dependency version will need to be updated to pick up `@McpParamHeader`, but this is a minor version bump with no breaking changes.
-- **Deployment**: developers can safely deploy behind a simple load balancer without session affinity or stateless mode once all clients have migrated to `2026-07-28`.
+- **Deployment**: developers can safely deploy behind a simple load balancer without session affinity or stateless mode only once all clients have migrated to `2026-07-28`.
 
 ---
 
@@ -446,11 +550,14 @@ Support for MP Telemetry Tracing will be added, creating spans according to [MCP
 
 ### InstantOn
 
-This feature updates the `mcp-1.0` Liberty feature. InstantOn is supported
+This feature updates the `mcp-1.0` Liberty feature. InstantOn is supported.
 
 - **Does the functionality support InstantOn?** Yes.
-- **Can the feature respond to dynamic config updates?** Yes. The new `minProtocolVersion`, `maxProtocolVersion`, and `toolListTtl` attributes are configuration-only and can be updated dynamically.
+- **Can the feature respond to dynamic config updates?** Yes. The new `minProtocolVersion`, `maxProtocolVersion`, `toolListTtl`, and `serverDiscoverTtl` attributes are configuration-only and can be updated dynamically.
 - **Do dynamic config updates require application restart?** Yes. The MCP configuration lives under the `<application>` element and the application is restarted when it is updated.
+
+---
+
 - **Is there configuration typically only known at deployment time?** No.
 - **Does the feature establish state at startup that must be unique per instance?** No.
 
@@ -477,8 +584,14 @@ Andrew is a committer on MCP Java Annotations.
 
 ### Beta
 
-- The new `minProtocolVersion`, `maxProtocolVersion`, and `toolListTtl` configuration attributes will be marked as `"ibm:beta"` in the metatype.
+- The new `minProtocolVersion`, `maxProtocolVersion`, `toolListTtl` and `serverDiscoverTtl` configuration attributes will be marked as `"ibm:beta"` in the metatype and ignored if set on a GA runtime.
 - The `2026-07-28` protocol support itself will be gated behind the beta edition JVM property so that it is inaccessible in the GA image until the feature is complete and approved.
+  - requests using `2026-07-28` will be treated as any other unknown protocol
+  - `server/discover` will be treated as any other unknown method
+
+---
+
+- The new `UnsupportedProtocolVersionError` response will not be used, clients still receive a 400 with no body.
 - The `McpParamHeader` will be excluded from the API jar in the `dev` directory until the feature is GA.
   - Beta users can depend directly on a newer version of Java MCP Annotations to compile their applications.
 
@@ -493,12 +606,23 @@ Tests will be added to the existing MCP FAT bucket. Existing tests for golden pa
 Non-obvious scenarios that should be explicitly tested:
 
 - A `2026-07-28` client and a `2025-11-25` client connecting to the same Liberty endpoint concurrently, verifying both are served correctly.
-- `minProtocolVersion` set to `2026-07-28` — verify that a `2025-11-25` client receives an `UnsupportedProtocolVersionError` listing the supported versions.
+- Using an unrecognised or unsupported protocol version results in an `UnsupportedProtocolVersionError` (a JSON-RPC "Unsupported protocol version" error which lists the supported versions) with HTTP 400.
+- `minProtocolVersion` set to `2026-07-28` — verify that a `2025-11-25` client receives an `UnsupportedProtocolVersionError`.
 - `maxProtocolVersion` set to `2025-11-25` — verify that a `2026-07-28` client receives an `UnsupportedProtocolVersionError`.
 - `minProtocolVersion` greater than `maxProtocolVersion` — verify the server fails to start with a clear configuration error message.
+
+---
+
+- `Mcp-Protocol-Version` header mismatched with the request body — verify the request is rejected with an appropriate error.
 - `Mcp-Method` or `Mcp-Name` header missing or mismatched with the request body — verify the request is rejected with an appropriate error.
 - `Mcp-Param-*` header value mismatched with the corresponding parameter in the request body — verify the request is rejected.
+
+---
+
 - `server/discover` and `initialize` return the correct list of supported protocol versions under various `minProtocolVersion`/`maxProtocolVersion` configurations.
+- Calling `initialize` or `ping` with a `2026-07-28` protocol version header results in a "Method not found" error and HTTP 404.
+- Attempting to use `initialize` to negotiate `2026-07-28` results in the selection of the latest enabled protocol version which supports `initialize`.
+- Attempting to use `initialize` when `minProtocolVersion` is `2026-07-28` results in an `UnsupportedProtocolVersionError`.
 
 ---
 
@@ -529,7 +653,7 @@ The minimum Java version is inherited from the existing `mcp-1.0` feature (Java 
 
 The stateless nature of `2026-07-28` is particularly beneficial in cloud environments (Kubernetes, OpenShift, Cloud Foundry): Liberty MCP servers can be deployed behind a standard ingress or load balancer without session affinity, simplifying deployment manifests and enabling straightforward horizontal pod autoscaling.
 
-Administrators still need to either require the `2026-07-28` or enable `stateless` mode to deploy behind a load balancer without session affinity.
+Administrators still need to either require the `2026-07-28` version or enable `stateless` mode to deploy behind a load balancer without session affinity.
 
 ---
 
@@ -537,7 +661,13 @@ Administrators still need to either require the `2026-07-28` or enable `stateles
 
 The security model of the MCP endpoint does not fundamentally change with this feature — authentication and authorisation are handled by Liberty's existing security infrastructure (e.g. HTTPS, application security). The following points are specific to this feature:
 
-- **Header validation**: `Mcp-Method`, `Mcp-Name`, and `Mcp-Param-*` headers are validated against the request body. A mismatch is rejected to prevent a client from misrepresenting the method or tool name to bypass routing rules or deceive intermediaries.
+- **Header validation**: `Mcp-Protocol-Version`, `Mcp-Method`, `Mcp-Name`, and `Mcp-Param-*` headers are validated against the request body. A mismatch is rejected to prevent a client from misrepresenting the method or tool name to bypass routing rules or deceive intermediaries.
+  - If the value for one of these headers is not a valid HTTP header value, the value must be [encoded](https://modelcontextprotocol.org/specification/2026-07-28/basic/transports/streamable-http#value-encoding). The value is decoded before being compared with the body.
+
+---
+
+- **`server/discover`** is protected in the same way as `initialize`: access is controlled by the endpoint's `web.xml` restrictions.
+- **Trace propagation** information is accepted from the client in `_meta`. This will have the same behaviour as when MP Telemetry receives trace propagation information in HTTP headers.
 
 ---
 
@@ -568,11 +698,13 @@ N/A
 
 This feature does not break Liberty's zero migration policy. Existing applications using `mcp-1.0` require no configuration changes — older protocol version clients continue to work exactly as before.
 
-The only observable behaviour change is that clients that support `2026-07-28`, will now use this protocol version to communicate with the server. This is additive but may result in existing clients switching to the new protocol version. This should not be a breaking change but has the potential to use different code paths and expose existing bugs. The `maxProtocolVersion` configuration attribute can be used to disallow the new version if necessary.
+The only observable behaviour change is that clients that support `2026-07-28` will now use this protocol version to communicate with the server. This is additive but may result in existing clients switching to the new protocol version. This should not be a breaking change but has the potential to use different code paths and expose existing bugs. The `maxProtocolVersion` configuration attribute can be used to disallow the new version if necessary.
 
 ---
 
-The new `minProtocolVersion`, `maxProtocolVersion`, and `toolListTtl` configuration attributes have no default values that change existing behaviour. Existing `server.xml` files without these attributes are unaffected.
+The new `minProtocolVersion` and `maxProtocolVersion` configuration attributes have no default values that change existing behaviour. Existing `server.xml` files without these attributes are unaffected.
+
+The new `toolListTtl` and `serverDiscoverTtl` configuration attributes are only applicable to the new `2026-07-28` protocol and so cannot impact existing behaviour.
 
 ---
 

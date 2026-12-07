@@ -161,7 +161,7 @@ When only an internal WS-AT feature is present, the `propagation` attribute is d
 
 Active transaction: if wsAtomicTransaction-1.2 is not enabled, or the target WSDL has no ATAssertion, the request proceeds as plain SOAP. Headers are only attached when the feature is active, propagation is "always" or "check_wsdl", and (for check_wsdl) the target WSDL declares ATAssertion.
 
-Indeterminate policy (F-09): in check_wsdl mode, when the CXF Endpoint is absent from the exchange, the client is a dynamic Dispatch without WSDL, or the EffectivePolicy tree cannot be resolved, the outcome is treated identically to "no assertion" — propagation is suppressed. This is deliberate: outbound WS-AT headers carry mustUnderstand="true" and would cause a SOAP MustUnderstand fault on any non-WS-AT endpoint.
+Indeterminate policy (F-09): in check_wsdl mode, when the CXF Endpoint is absent from the exchange, the client is a dynamic Dispatch without WSDL, or the EffectivePolicy tree cannot be resolved, the outcome is treated identically to "no assertion" — propagation is suppressed. This is deliberate: outbound WS-AT headers carry mustUnderstand="true" and would cause a SOAP MustUnderstand fault on any non-WS-AT endpoint. This applies when no WS-AT assertion is already known for the outbound message. If the client's policy already contains the assertion, the context is attached without consulting the endpoint lookup, so a missing Endpoint or EffectivePolicy cannot suppress it.
 
 No active transaction, WS-AT enabled: ATAssertion optional or absent — plain SOAP. ATAssertion required — the call fails with a WSATException wrapped in a SOAP Fault, because there is no transaction to propagate. One-way operations cannot carry a WS-AT context; if a context would be attached to a one-way call, the call fails with "WS-AT can not work on ONE-WAY webservice method". This applies in both always and check_wsdl modes.
 :::
@@ -180,7 +180,7 @@ No active transaction, WS-AT enabled: ATAssertion optional or absent — plain S
 :::
 
 ::: notes
-The mustUnderstand="1" attribute on WS-AT SOAP headers is the root cause of MustUnderstand faults on non-WS-AT endpoints — the SOAP spec requires recipients to fault on headers they do not understand when this flag is set. check_wsdl therefore uses a positive-evidence model: absent confirmed WSDL support, the safe default is suppression. Dynamic Dispatch clients, missing WSDL endpoints, and unresolvable CXF EffectivePolicy are all treated identically to "no assertion". Users who know their topology is fully transactional and do not want the WSDL lookup overhead can remain on the always default.
+The mustUnderstand="1" attribute on WS-AT SOAP headers is the root cause of MustUnderstand faults on non-WS-AT endpoints — the SOAP spec requires recipients to fault on headers they do not understand when this flag is set. check_wsdl therefore uses a positive-evidence model: absent confirmed WSDL support, the safe default is suppression. Dynamic Dispatch clients, missing WSDL endpoints, and unresolvable CXF EffectivePolicy are all treated identically to "no assertion" (subject to the caveat above). Users who know their topology is fully transactional and do not want the WSDL lookup overhead can remain on the always default.
 :::
 
 # End User Overview

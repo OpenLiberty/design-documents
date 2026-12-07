@@ -3,9 +3,12 @@
 This repo contains the UFO toolchain and submitted UFOs for Open Liberty features.
 
 ```
+Dockerfile           ← containerised build toolchain (pandoc, XeLaTeX, mmdc, fonts)
+README-container.md  ← how the container build works
+Makefile             ← repo-root targets: image, all, slides, clean
 themes/ufo-beamer/   ← Beamer theme, build scripts, Lua filters
 templates/ufo/       ← blank UFO to copy for a new feature
-<feature>/           ← submitted UFOs (e.g. 33070-conditional-ws-at)
+ufos/<feature>/      ← submitted UFOs (e.g. 33070-conditional-ws-at)
 output/              ← built PDFs land here (gitignored)
 ```
 
@@ -13,18 +16,36 @@ output/              ← built PDFs land here (gitignored)
 
 ## Prerequisites
 
-Install these once on your machine:
+**By default, `make` builds inside a container**, so all you need on your machine is
+Podman or Docker, plus `make` and `git`. The toolchain is packaged in the image defined
+by the [`Dockerfile`](Dockerfile); the image is built automatically the first time you
+run `make`.
+
+```bash
+cd ufos/33070-conditional-ws-at
+make          # slides PDF → output/
+make all      # all four formats
+```
+
+See [`README-container.md`](README-container.md) for requirements, how the container
+build works, and useful commands.
+
+### Building without a container (native toolchain)
+
+If no container engine is on your `PATH`, or you set `FORCE_LOCAL=true`
+(`make FORCE_LOCAL=true`), `make` compiles directly on your machine. In that case install
+these once:
 
 | Tool | Version | How to get it |
 |---|---|---|
-| **pandoc** | ≥ 3.x | `brew install pandoc` · [pandoc.org](https://pandoc.org/installing.html) |
+| **pandoc** | ≥ 3.0 | `brew install pandoc` · [pandoc.org](https://pandoc.org/installing.html) |
 | **XeLaTeX** | any recent | `brew install --cask mactex-no-gui` (macOS) · `apt install texlive-xetex` (Linux) |
-| **Trebuchet MS** + **Arial** | — | Ships with macOS · Linux: `apt install ttf-mscorefonts-installer` |
+| **IBM Plex Sans** + **IBM Plex Mono** | — | macOS: `brew install --cask font-ibm-plex` · Linux: `apt install fonts-ibm-plex` |
 | **Python 3** | ≥ 3.8 | `brew install python` · ships with most systems |
 | **Node.js** | ≥ 18 | `brew install node` · [nodejs.org](https://nodejs.org/) |
 | **@mermaid-js/mermaid-cli** | ≥ 12 | `npm install -g --allow-scripts=puppeteer @mermaid-js/mermaid-cli` |
 
-### Verify your environment
+#### Verify your native environment
 
 Run this from the repo root to check everything is in place:
 
@@ -36,7 +57,7 @@ python3 --version         # need ≥ 3.8
 node --version            # need ≥ 18
 ```
 
-### Mermaid note
+#### Mermaid note
 
 `@mermaid-js/mermaid-cli` uses [Puppeteer](https://pptr.dev/) to render diagrams headlessly.
 The `--allow-scripts=puppeteer` flag permits Puppeteer's post-install script to download
@@ -65,11 +86,11 @@ cd ufo
 
 ### 2. Create your UFO directory
 
-Copy the template into a top-level directory named `<issue>-<feature-slug>`:
+Copy the template into `ufos/` as a directory named `<issue>-<feature-slug>`:
 
 ```bash
-cp -r templates/ufo 33070-conditional-ws-at
-cd 33070-conditional-ws-at
+cp -r templates/ufo ufos/33070-conditional-ws-at
+cd ufos/33070-conditional-ws-at
 ```
 
 ### 3. Fill in the front matter
@@ -114,7 +135,7 @@ only in the `speakernotes` PDF.
 
 ### 5. Build
 
-Run from inside your UFO directory:
+Run from inside your UFO directory (uses the container by default — see [Prerequisites](#prerequisites)):
 
 ```bash
 make          # → output/ufo-ol-33070-conditional-ws-at-slides.pdf
@@ -126,7 +147,7 @@ All PDFs land in the repo-level `output/` directory (gitignored).
 ### 6. Open a PR
 
 ```bash
-git add 33070-conditional-ws-at
+git add ufos/33070-conditional-ws-at
 git commit -m "feat: add UFO for conditional WSAT (OL-33070)"
 git push origin main
 ```
@@ -284,6 +305,9 @@ Guidance for the presenter — hidden on slides and handout, shown in speakernot
 ```
 ufo/
 ├── README.md
+├── Dockerfile                   ← container image with the full build toolchain
+├── README-container.md          ← container build docs
+├── Makefile                     ← repo-root targets: image, all, slides, clean
 ├── themes/
 │   └── ufo-beamer/              ← shared theme — do not edit per-UFO
 │       ├── ufo-beamer.mk        ← included by every UFO Makefile
@@ -310,7 +334,7 @@ ufo/
 │           ├── 02-externals-design.md
 │           └── 03-quality.md
 ├── output/                      ← built PDFs (gitignored)
-└── <feature>/                   ← submitted UFOs (same structure as templates/ufo/)
+└── ufos/<feature>/              ← submitted UFOs (same structure as templates/ufo/)
     ├── Makefile
     ├── images/
     └── slides/

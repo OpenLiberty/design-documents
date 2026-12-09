@@ -191,6 +191,14 @@ else
   REL_DIR    := $(patsubst $(GIT_ROOT)/%,%,$(CURR_DIR))
   TARGETS    := slides all notes handout speakernotes clean
 
+  # Run as the host user so the bind-mounted workspace is writable (the image's
+  # default USER 1001 cannot write to it). HOME is set to a writable path because
+  # the host UID has no home directory in the image.
+  USER_FLAGS ?= --user $(shell id -u):$(shell id -g) -e HOME=/tmp
+  ifneq ($(findstring podman,$(CONTAINER_ENGINE)),)
+    USER_FLAGS += --userns=keep-id
+  endif
+
   .PHONY: $(TARGETS) image
 
   # Default target
@@ -204,6 +212,8 @@ else
 	  echo "Container image $(IMAGE_NAME) not found. Building it..."; \
 	  $(CONTAINER_ENGINE) build -t $(IMAGE_NAME) $(GIT_ROOT); \
 	fi
-	$(CONTAINER_ENGINE) run --rm -v "$(GIT_ROOT):/workspace:z" -w "/workspace/$(REL_DIR)" $(IMAGE_NAME) make FORCE_LOCAL=true $@
+	$(CONTAINER_ENGINE) run --rm $(USER_FLAGS) \
+	  -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/workspace \
+	  -v "$(GIT_ROOT):/workspace:z" -w "/workspace/$(REL_DIR)" $(IMAGE_NAME) make FORCE_LOCAL=true $@
 
 endif

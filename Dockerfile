@@ -54,6 +54,10 @@ RUN npm install -g --allow-scripts=puppeteer @mermaid-js/mermaid-cli \
 ENV PUPPETEER_CONFIG=/etc/puppeteer-config.json
 RUN echo '{"args": ["--no-sandbox", "--disable-setuid-sandbox"]}' > /etc/puppeteer-config.json
 
+# The bind-mounted workspace is owned by a different UID than the container user,
+# so git would otherwise refuse to operate on it ("dubious ownership").
+RUN git config --system --add safe.directory /workspace
+
 # Signal to makefiles that builds inside the container are local
 ENV FORCE_LOCAL=true
 

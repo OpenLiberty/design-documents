@@ -164,11 +164,11 @@ Breaking changes (continued):
 
 ---
 
-### Story 1: Compatible with `2026-07-28` clients
+### Story 1: Compatibility with `2026-07-28` clients
 
 #### As-Is
 
-A developer deploys a Liberty MCP server that only speaks `2025-11-25`. A `2026-07-28` client sends a request without performing an `initialize` handshake first. Liberty does not recognise the protocol version and rejects the request.
+The Liberty MCP feature supports `2025-11-25` and earlier versions. A `2026-07-28` client sends a request without performing an `initialize` handshake first. Liberty does not recognise the protocol version and rejects the request.
 
 If the client also supports `2025-11-25`, it can detect the failure, fall back to the `initialize` handshake, and successfully negotiate `2025-11-25`, so clients that support both versions still work. However, clients that only support `2026-07-28` have no fallback and fail entirely.
 
@@ -433,7 +433,7 @@ Once the MCP Semantic Conventions stabilize, or if they evolve significantly, a 
 graph LR
     A["🤖 AI Agent\n(2026-07-28)"]
     B["🔧 IDE Plugin\n(2025-11-25)"]
-    S["Liberty MCP Server\nmcp-1.0\n──────────────\ntools/list\ntools/call\nserver/discover"]
+    S["Liberty MCP Server\nmcp-1.0\n───────\ntools/list\ntools/call\nserver/discover"]
 
     A <-->|"stateless request / result\n(_meta, no handshake)"| S
     B <-->|"initialize handshake + calls\n/ InitializeResult + responses"| S
@@ -456,11 +456,15 @@ This is a protocol version update to an existing feature rather than a net-new c
 
 - **Beta blog post**: mention `mcp-1.0` now supports `2026-07-28`, highlighting the stateless operation benefit for scaled deployments. Target audience: Liberty application developers and system administrators evaluating the beta.
 - **GA blog post**: include a summary of the `2026-07-28` support alongside other GA content.
-- **Docs update**: update the [MCP Server documentation page](https://openliberty.io/docs/latest/liberty-mcp-server.html) to document the `2026-07-28` support, the new `McpParamHeader` annotation, and the `toolListTtl` and `serverDiscoverTtl` configuration. Add a brief example showing the annotation usage.
 
 <!--
 A dedicated blog post or guide is not considered necessary for this release — the changes are additive and the existing MCP documentation covers the developer experience sufficiently.
 -->
+
+---
+
+- **Docs update**: update the [MCP Server documentation page](https://openliberty.io/docs/latest/liberty-mcp-server.html) to document the `2026-07-28` support, the new `McpParamHeader` annotation, and the `toolListTtl` and `serverDiscoverTtl` configuration. Add a brief example showing the annotation usage.
+- **Guide update**: a guide for `mcp-1.0` is being worked on, it will be reviewed for anything that needs updated.
 
 ---
 
@@ -679,12 +683,23 @@ Service for `mcp-1.0` is handled by the Liberty CDI team.
 
 Most likely problems and resolutions:
 
-| Problem | How to recognise | Resolution |
-|---|---|---|
-| `minProtocolVersion` increased | Older clients receive `UnsupportedProtocolVersionError` | Clients are expected to propagate this error to users. Either the client must be updated or the `minProtocolVersion` reduced. |
-| `minProtocolVersion` > `maxProtocolVersion` | Application fails to start with a configuration error message | Correct the values in `server.xml`. |
+- `minProtocolVersion` increased preventing old clients from connecting
+  - older clients receive `UnsupportedProtocolVersionError`
+  - client is expected to propogate this error to the user
+  - either the client must be updated or the `minProtocolVersion` reduced
+- `minProtocolVersion` configured greater than `maxProtocolVersion`
+  - application fails to start with a configuration error message
+  - config must be corrected
+- `@McpParamHeader` used while pre-`2026-07-28` protocols are allowed
+  - clients using older protocols will not send the headers
+  - a warning is emitted at startup
 
-A new INFO-level message will be logged at application startup listing the protocol versions the server is configured to accept, to aid in diagnosing version mismatch issues without requiring trace. Trace for the MCP request parsing and version negotiation logic should be added under the existing `MCP` trace group.
+---
+
+Other serviceability considerations:
+
+- A new INFO-level message will be logged at application startup listing the protocol versions the server is configured to accept, to aid in diagnosing version mismatch issues without requiring trace.
+- Trace for the MCP request parsing and version negotiation logic will be added under the existing `MCP` trace group.
 
 ---
 
